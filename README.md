@@ -34,7 +34,7 @@ flowchart LR
 | **`src/network_visualizer.py`** | Graph modeling and EDA charts (`PharmaVisualizer`): synonym star-graphs, bipartite drug–pathway graphs, multi-level `Gene → Drug → Product` networks, and interactive distributions. | `NetworkX`, `Matplotlib`, `Plotly` |
 | **`src/api.py`** | REST API wrapping pathway analytics with request/response schema validation and HTTP error handling. | `FastAPI`, `Pydantic`, `Uvicorn` |
 | **`src/xml_simulator.py`** | Generates synthetic DrugBank-formatted XML dumps (up to 20,000+ records) by sampling attribute pools from existing entries for scalability testing. | `xml.etree.ElementTree` |
-| **`tests/test_parser.py`** | Isolated unit tests using temporary `pytest` fixtures (`tmp_path_factory`) to verify XML parsing independently of external data files. | `pytest` |
+| **`tests/`** | Isolated unit tests for all 7 parser methods (`test_parser.py`) and FastAPI endpoint validation tests (`test_api.py`) using `pytest` fixtures and `TestClient`. | `pytest`, `TestClient` |
 
 ---
 
@@ -78,7 +78,8 @@ pharma-network-analytics/
 │   ├── network_visualizer.py               # NetworkX & Plotly visualization module
 │   └── xml_simulator.py                    # 20k-record synthetic XML generator
 ├── tests/
-│   └── test_parser.py                      # Unit tests with isolated XML fixtures
+│   ├── test_api.py                         # FastAPI endpoint & validation tests (TestClient)
+│   └── test_parser.py                      # Unit tests for all parser methods & edge cases
 ├── drugbank_network_analytics_eda.ipynb    # Full EDA & visualization walkthrough
 ├── pyproject.toml                          # Project metadata & dependencies
 └── README.md
