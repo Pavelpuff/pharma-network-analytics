@@ -1,3 +1,5 @@
+from collections.abc import Iterator
+
 import pandas as pd
 from lxml import etree
 
@@ -22,12 +24,25 @@ class DrugBankParser:
         while elem.getprevious() is not None:
             del elem.getparent()[0]
 
+    def _iter_drugs(self) -> Iterator[etree.Element]:
+        """Yields top-level <drug> elements and frees memory after processing."""
+        drug_tag = f"{{{self.ns['db']}}}drug"
+        root_tag = f"{{{self.ns['db']}}}drugbank"
+        for _, elem in etree.iterparse(
+                self.file_path, events=("end",), tag=drug_tag
+        ):
+            parent = elem.getparent()
+            if parent is None or parent.tag != root_tag:
+                continue
+            try:
+                yield elem
+            finally:
+                self._clear_element(elem)
+
     def extract_basic_info(self) -> pd.DataFrame:
         """Extracts basic drug info: ID, Name, Type, Description, Form, Indication, Mechanism, Food Interactions."""
         data = []
-        for _, elem in etree.iterparse(
-            self.file_path, events=("end",), tag=f"{{{self.ns['db']}}}drug"
-        ):
+        for elem in self._iter_drugs():
             drug_id = self._get_text(elem, "db:drugbank-id[@primary='true']")
             if drug_id:
                 food_interactions = [
@@ -51,15 +66,12 @@ class DrugBankParser:
                         "Food_Interactions": ", ".join(food_interactions),
                     }
                 )
-            self._clear_element(elem)
         return pd.DataFrame(data)
 
     def extract_drug_synonyms(self) -> pd.DataFrame:
         """Extracts DrugBank IDs, Names, and Synonyms."""
         data = []
-        for _, elem in etree.iterparse(
-            self.file_path, events=("end",), tag=f"{{{self.ns['db']}}}drug"
-        ):
+        for elem in self._iter_drugs():
             drug_id = self._get_text(elem, "db:drugbank-id[@primary='true']")
             if drug_id:
                 synonyms = [
@@ -74,15 +86,12 @@ class DrugBankParser:
                         "Synonyms": synonyms,
                     }
                 )
-            self._clear_element(elem)
         return pd.DataFrame(data)
 
     def extract_products(self) -> pd.DataFrame:
         """Extracts pharmaceutical products associated with the drugs."""
         data = []
-        for _, elem in etree.iterparse(
-            self.file_path, events=("end",), tag=f"{{{self.ns['db']}}}drug"
-        ):
+        for elem in self._iter_drugs():
             drug_id = self._get_text(elem, "db:drugbank-id[@primary='true']")
             if drug_id:
                 for product in elem.findall(
@@ -101,30 +110,25 @@ class DrugBankParser:
                             "Regulatory_Agency": self._get_text(product, "db:source"),
                         }
                     )
-            self._clear_element(elem)
         return pd.DataFrame(data)
 
     def extract_pathways(self) -> pd.DataFrame:
         """Extracts pathways and all specific drugs interacting with them."""
+        columns = ["Pathway_Name", "Category", "SMPDB_ID", "Drug_Name", "DrugBank_ID"]
         data = []
-        for _, elem in etree.iterparse(
-            self.file_path, events=("end",), tag=f"{{{self.ns['db']}}}drug"
-        ):
-            if elem.getparent().tag != f"{{{self.ns['db']}}}drugbank":
-                continue
-
+        for elem in self._iter_drugs():
             drug_id = self._get_text(elem, "db:drugbank-id[@primary='true']")
 
             if drug_id:
                 for pathway in elem.findall(
-                    "db:pathways/db:pathway", namespaces=self.ns
+                        "db:pathways/db:pathway", namespaces=self.ns
                 ):
                     pathway_name = self._get_text(pathway, "db:name")
                     category = self._get_text(pathway, "db:category")
                     smpdb_id = self._get_text(pathway, "db:smpdb-id")
 
                     for p_drug in pathway.findall(
-                        "db:drugs/db:drug", namespaces=self.ns
+                            "db:drugs/db:drug", namespaces=self.ns
                     ):
                         data.append(
                             {
@@ -135,16 +139,18 @@ class DrugBankParser:
                                 "DrugBank_ID": self._get_text(p_drug, "db:drugbank-id"),
                             }
                         )
-            self._clear_element(elem)
 
-        return pd.DataFrame(data).drop_duplicates(subset=["Pathway_Name", "Drug_Name"])
+        if not data:
+            return pd.DataFrame(columns=columns)
+
+        return pd.DataFrame(data, columns=columns).drop_duplicates(
+            subset=["Pathway_Name", "Drug_Name"]
+        )
 
     def extract_drug_interactions(self) -> pd.DataFrame:
         """Extracts drug-drug interactions (DDI)."""
         data = []
-        for _, elem in etree.iterparse(
-            self.file_path, events=("end",), tag=f"{{{self.ns['db']}}}drug"
-        ):
+        for elem in self._iter_drugs():
             drug_id = self._get_text(elem, "db:drugbank-id[@primary='true']")
             drug_name = self._get_text(elem, "db:name")
             if drug_id:
@@ -159,15 +165,12 @@ class DrugBankParser:
                             "Drug_B_Name": self._get_text(interaction, "db:name"),
                         }
                     )
-            self._clear_element(elem)
         return pd.DataFrame(data)
 
     def extract_targets(self) -> pd.DataFrame:
         """Extracts target proteins and their genetic/cellular attributes."""
         data = []
-        for _, elem in etree.iterparse(
-            self.file_path, events=("end",), tag=f"{{{self.ns['db']}}}drug"
-        ):
+        for elem in self._iter_drugs():
             drug_id = self._get_text(elem, "db:drugbank-id[@primary='true']")
             if drug_id:
                 for target in elem.findall("db:targets/db:target", namespaces=self.ns):
@@ -207,32 +210,31 @@ class DrugBankParser:
                                 ),
                             }
                         )
-            self._clear_element(elem)
         return pd.DataFrame(data)
 
     def extract_drug_statuses(self) -> pd.DataFrame:
         """Extracts drug approval statuses."""
         data = []
-        for _, elem in etree.iterparse(
-            self.file_path, events=("end",), tag=f"{{{self.ns['db']}}}drug"
-        ):
+        for elem in self._iter_drugs():
             drug_id = self._get_text(elem, "db:drugbank-id[@primary='true']")
             drug_name = self._get_text(elem, "db:name")
             if drug_id:
-                groups = [
-                    g.text
-                    for g in elem.findall("db:groups/db:group", namespaces=self.ns)
-                    if g.text
-                ]
-                for group in groups:
-                    if group in ["experimental", "investigational"]:
-                        group = "experimental/investigational"
-                    data.append(
-                        {
-                            "DrugBank_ID": drug_id,
-                            "Drug_Name": drug_name,
-                            "Status_Group": group,
-                        }
+                seen_groups: set[str] = set()
+                for g in elem.findall("db:groups/db:group", namespaces=self.ns):
+                    if not g.text:
+                        continue
+                    group = (
+                        "experimental/investigational"
+                        if g.text in ("experimental", "investigational")
+                        else g.text
                     )
-            self._clear_element(elem)
+                    if group not in seen_groups:
+                        seen_groups.add(group)
+                        data.append(
+                            {
+                                "DrugBank_ID": drug_id,
+                                "Drug_Name": drug_name,
+                                "Status_Group": group,
+                            }
+                        )
         return pd.DataFrame(data)
