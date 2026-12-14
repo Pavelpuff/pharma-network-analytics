@@ -118,7 +118,14 @@ class PharmaVisualizer:
     @staticmethod
     def plot_target_cellular_distribution(df_targets: pd.DataFrame) -> None:
         """Generates a pie chart of target cellular locations."""
-        location_counts = df_targets["Cellular_Location"].value_counts().reset_index()
+        locations = (
+            df_targets["Cellular_Location"]
+            .fillna("")
+            .astype(str)
+            .str.strip()
+            .replace("", "Unknown")
+        )
+        location_counts = locations.value_counts().reset_index()
         location_counts.columns = ["Cellular_Location", "Count"]
 
         fig = px.pie(
